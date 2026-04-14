@@ -1,0 +1,172 @@
+name: Build & Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  msrv:
+    name: MSRV (1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config libxkbcommon-dev libwayland-dev
+      - name: Check MSRV
+        run: cargo check --all-targets
+
+  ubuntu:
+    name: Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config libxkbcommon-dev libwayland-dev
+      - name: Build
+        run: cargo build --release
+      - name: Clippy
+        run: cargo clippy --all-targets
+      - name: Test
+        run: cargo test
+      - name: Format check
+        run: cargo fmt --check
+      - name: Binary size
+        run: ls -lh target/release/bounty-hunter | awk '{print "Binary size:", $5}'
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bounty-hunter-ubuntu
+          path: target/release/bounty-hunter
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Clippy
+        run: cargo clippy --all-targets
+      - name: Test
+        run: cargo test
+      - name: Format check
+        run: cargo fmt --check
+      - name: Binary size
+        run: ls -lh target/release/bounty-hunter | awk '{print "Binary size:", $5}'
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bounty-hunter-macos
+          path: target/release/bounty-hunter
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Clippy
+        run: cargo clippy --all-targets
+      - name: Test
+        run: cargo test
+      - name: Format check
+        run: cargo fmt --check
+      - name: Binary size
+        shell: pwsh
+        run: |
+          $size = (Get-Item target\release\bounty-hunter.exe).Length / 1MB
+          Write-Host ("Binary size: {0:N1} MB" -f $size)
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bounty-hunter-windows
+          path: target/release/bounty-hunter.exe
+
+  release:
+    name: Release
+    needs: [audit, msrv, ubuntu, macos, windows]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get version from Cargo.toml
+        id: version
+        run: |
+          VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check if release already exists
+        id: check
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download artifacts
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release assets
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd artifacts
+          mv bounty-hunter-ubuntu/bounty-hunter bounty-hunter-linux-x86_64
+          mv bounty-hunter-macos/bounty-hunter bounty-hunter-macos-aarch64
+          mv bounty-hunter-windows/bounty-hunter.exe bounty-hunter-windows-x86_64.exe
+          chmod +x bounty-hunter-linux-x86_64 bounty-hunter-macos-aarch64
+
+      - name: Create release
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            --title "Bounty Hunter Remake ${{ steps.version.outputs.tag }}" \
+            --generate-notes \
+            artifacts/bounty-hunter-linux-x86_64 \
+            artifacts/bounty-hunter-macos-aarch64 \
+            artifacts/bounty-hunter-windows-x86_64.exe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
