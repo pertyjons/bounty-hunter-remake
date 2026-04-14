@@ -4,6 +4,12 @@
   <img src="assets/pics/BountyHunterLogo.png" alt="Bounty Hunter Logo" width="480">
 </p>
 
+> **Notice:** this conversion from 68000 assembly to Rust was carried out
+> with heavy assistance from [Claude Code](https://claude.com/claude-code)
+> (CLI 2.1.107, model Claude Opus 4.6). The code is provided **as-is** —
+> the maintainer takes **no responsibility** for any damage, data loss,
+> or other consequences resulting from its use. Use at your own risk.
+
 A faithful Rust/macroquad remake of **Bounty Hunter** — the 2D platformer
 originally written in 68000 assembly for the Amiga 500 (1995–1996).
 
