@@ -1,9 +1,9 @@
-Return-Path: <thomas.nilsson@hoor.mail.telia.com>
+Return-Path: <******.*******@hoor.mail.telia.com>
 Received: from mailc.telia.com (root@mailc.telia.com [194.22.190.4]) by hugin.oden.se (8.8.2/8.8.2) with SMTP id XAA04865 for <perty@oden.se>; Sun, 3 Nov 1996 23:04:06 +0100
 Received: from d1o9.telia.com (root@d1o9.telia.com [194.236.185.241]) by mailc.telia.com (8.6.13/8.6.12) with ESMTP id XAA14750 for <perty@oden.se>; Sun, 3 Nov 1996 23:04:54 +0100
 Received: from hoor.mail.telia.com (t8o8p4.telia.com [194.236.184.124]) by d1o9.telia.com (8.7.4/8.6.12) with SMTP id XAA02841 for <perty@oden.se>; Sun, 3 Nov 1996 23:04:53 +0100 (MET)
-From: Thomas Nilsson <thomas.nilsson@hoor.mail.telia.com>
-Reply-To: thomas.nilsson@hoor.mail.telia.com
+From: T***** N****** <******.*******@hoor.mail.telia.com>
+Reply-To: ******.*******@hoor.mail.telia.com
 To: perty@oden.se
 Date: Sun, 03 Nov 1996 22:14:29 +0100
 Message-ID: <yam6881.1437.122556408@m1.413.telia.com>
@@ -38,13 +38,13 @@ be forts=E4tta ert arbete med att utveckla Amigan  =
      Feedbackform V1.09
 
 
-     My name:Thomas Nilsson.............................
+     My name:T***** N******.............................
 
-     My adress(volountary): Kvistgatan 8................
+     My adress(volountary): Kvistgatan *................
 
      S-243 32 H=F6=F6r Sweden...............................
 
-     My E-mail: thomas.nilsson@hoor.mail.telia.com......       =
+     My E-mail: ******.*******@hoor.mail.telia.com......       =
 
 
      My computer equipment: A3000, 2+16 mb ram, Cybervision
@@ -90,10 +90,10 @@ be forts=E4tta ert arbete med att utveckla Amigan  =
 -- =
 
 
->---Thomas Nilsson---<
+>---T***** N******---<
 >---Team AMIGA-------<
->---Internet thomas.nilsson@hoor.mail.telia.com
->---Internet tni@ct.se---<
->---Fidonet 2:200/414.4---<
+>---Internet ******.*******@hoor.mail.telia.com
+>---Internet ***@ct.se---<
+>---Fidonet 2:200/***.*---<
 
 
