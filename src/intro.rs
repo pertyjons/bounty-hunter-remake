@@ -705,10 +705,10 @@ impl IntroState {
                     self.font_colors,
                 );
             }
-        } else if self.presents_second_image
-            && let Some(ref tex) = assets.shadowfighter
-        {
-            draw_texture(tex, PRESENTS_X, PRESENTS_Y, WHITE);
+        } else if self.presents_second_image {
+            if let Some(ref tex) = assets.shadowfighter {
+                draw_texture(tex, PRESENTS_X, PRESENTS_Y, WHITE);
+            }
         }
     }
 
@@ -754,20 +754,19 @@ impl IntroState {
                 draw_bitmap_text(font, text, *x, *y, self.font_colors);
             }
 
-            if !self.clear_text.active
-                && self.wait_timer == 0
-                && let Some(TextCmd::Text(text)) = INTRO_SCRIPT.get(self.cmd_index)
-            {
-                let revealed_len = self.chars_revealed.min(text.len());
-                if revealed_len > 0 {
-                    let revealed = &text[..revealed_len];
-                    draw_bitmap_text(
-                        font,
-                        revealed,
-                        self.line_start_x,
-                        self.line_start_y,
-                        self.font_colors,
-                    );
+            if !self.clear_text.active && self.wait_timer == 0 {
+                if let Some(TextCmd::Text(text)) = INTRO_SCRIPT.get(self.cmd_index) {
+                    let revealed_len = self.chars_revealed.min(text.len());
+                    if revealed_len > 0 {
+                        let revealed = &text[..revealed_len];
+                        draw_bitmap_text(
+                            font,
+                            revealed,
+                            self.line_start_x,
+                            self.line_start_y,
+                            self.font_colors,
+                        );
+                    }
                 }
             }
         }

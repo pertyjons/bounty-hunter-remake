@@ -181,7 +181,7 @@ impl Player {
             self.anim_frame = (self.anim_frame + 1) % ANIM_FRAMES;
             // Foot-down step sound — fires twice per 16-frame walk cycle
             // (left foot / right foot), matching ASM GetJoystick lines 1222 & 1226.
-            if self.anim_frame.is_multiple_of(8) {
+            if self.anim_frame % 8 == 0 {
                 audio.play_sfx(SfxId::Step);
             }
         }
