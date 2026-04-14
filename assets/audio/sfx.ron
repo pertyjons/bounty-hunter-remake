@@ -1,0 +1,18 @@
+// SFX metadata extracted from MissionAD40+.asm lines 2766-2814 (Sounds: table).
+//
+// Fields:
+//   period:      Amiga Paula period value. Playback rate (Hz) = 3_546_895 / period (PAL).
+//   volume:      Amiga volume, range 0..=64.
+//   wait_frames: Minimum tick count before same SFX can retrigger (ASM sound_Wait).
+(
+    entries: {
+        "bountydie":  (period: 500, volume: 44, wait_frames: 30),
+        "dieenemy":   (period: 503, volume: 44, wait_frames: 30),
+        "enemyshoot": (period: 311, volume: 20, wait_frames: 0),
+        "getcoin":    (period: 200, volume: 30, wait_frames: 0),
+        "gethealth":  (period: 200, volume: 30, wait_frames: 0),
+        "jump":       (period: 317, volume: 20, wait_frames: 0),
+        "step":       (period: 634, volume: 30, wait_frames: 0),
+        "wallshoot":  (period: 224, volume: 20, wait_frames: 0),
+    },
+)

@@ -1,0 +1,52 @@
+     -=+/BountyHunter v1.0\+=-
+     Case 4711: The Wild Morgan Chase
+
+
+     Feedbackform V1.09
+
+
+     My name: Adam Dawes
+
+     My address (voluntary):
+
+                47 Friar Road
+                Brighton
+                BN1 6NH
+                England
+
+     My E-mail: Adam@beachyhd.demon.co.uk
+
+
+     My computer equipment:
+                Amiga A1200
+                Blizzard 1230/50 + 16Mb fastRAM
+                Squirrel SCSI Interface
+                1Gb Fujitsu hard drive
+                AIWA ACD-300 CDROM
+                Microvitek M1438S monitor
+                Canon BJC4100 printer
+                SupraFaxModem V32bis
+
+
+     What I thought about your game:
+
+                My God your game is difficult! :)
+
+                It's good fun, though.
+
+                My one please would be to put the player back where
+                they were when they die. It's very frustrating having
+                to do the whole level all over again if you die.
+
+                How long did it take to get all the files as an exact
+                multiple of 1000 bytes? ;)
+
+
+     Bugreport:
+
+                On AGA machines, the user may be using a highres mouse
+                pointer. In this case, the sprites in your game all come
+                out hires too, and look awful. Other than that, fine! :)
+
+     
+..\dam.          [Team AMIGA]          //\ Adam@beachyhd.demon.co.uk \\/
