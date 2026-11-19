@@ -10,12 +10,13 @@
 > the maintainer takes **no responsibility** for any damage, data loss,
 > or other consequences resulting from its use. Use at your own risk.
 
-A faithful Rust/macroquad remake of **Bounty Hunter** — the 2D platformer
-originally written in 68000 assembly for the Amiga 500 (1995–1996).
+**Bounty Hunter** is a Rust/macroquad remake of the Amiga 500 platformer
+originally written in 68000 assembly in 1995–1996. The current source includes
+both levels and all 22 rooms, including the bonus room.
 
-Target platforms: **Linux, macOS, Windows**. The game compiles to a single
-self-contained executable (~3 MB) with all assets embedded — no data
-directory needed to ship alongside the binary.
+Download a prebuilt executable for Linux, macOS or Windows from
+[GitHub Releases](https://github.com/pertyjons/bounty-hunter-remake/releases).
+Graphics, maps, music and sound effects are embedded in the executable.
 
 ## The original
 
@@ -26,17 +27,16 @@ directory needed to ship alongside the binary.
 - Original Amiga game: https://aminet.net/package/game/jump/BountyHV10
 - Gameplay footage on YouTube: https://www.youtube.com/watch?v=QUIfLg0oBNE
 
-The original source lives under `Original/` (read-only reference — never
-modified). `Original/MissionAD40+.asm` is the authoritative engine
-revision; the Rust port cross-references it line-by-line so behaviour
-stays bit-for-bit faithful where it matters (50 Hz PAL timing,
-pixel-perfect CLXDAT-style sprite collision, ProTracker MOD music with
-`Bxx` jump loops, original SFX periods and cooldowns).
+The original sources and graphics are preserved in `Original/`.
+The remake uses `Original/MissionAD40+.asm` as its engine reference and
+updates gameplay at the original PAL rate of 50 ticks per second.
 
-## Running
+## Running from source
+
+Install the [build prerequisites](#building), then run this from the repository root.
 
 ```bash
-cargo run --release
+cargo run --locked --release
 ```
 
 ### CLI flags
@@ -46,8 +46,7 @@ cargo run --release
 --height <N>             Window height in pixels
 --size <WxH>             Window size shorthand (e.g. 1280x800)
 --fullscreen             Start in fullscreen mode
---audio-device <NAME>    Override the default audio output
-                         (case-insensitive name match or index)
+--audio-device <NAME|INDEX>  Select an output by index or case-insensitive name substring
 --list-audio-devices     List available audio output devices and exit
 -h, --help               Show help
 ```
@@ -60,43 +59,71 @@ cargo run --release -- --size 1280x800 --audio-device pipewire
 
 ### In-game keys
 
-| Key        | Action                           |
-|------------|----------------------------------|
-| Arrows     | Move / duck                      |
-| Space      | Jump                             |
-| Ctrl       | Fire                             |
-| F1 / F2    | Debug: previous / next screen    |
-| F3         | Debug: grant an extra life       |
-| F4 / F5    | Toggle music / SFX mute          |
-| F12        | Toggle collision overlay         |
-| Esc        | Quit                             |
+Press Space or Enter (including keypad Enter) to skip the opening credits. On the title screen,
+press Space, Enter, or Ctrl to start playing.
+
+| Key | During gameplay |
+|-----|-----------------|
+| Left / Right | Move |
+| Down | Duck |
+| Space | Jump |
+| Ctrl | Fire |
+| F1 | Go to the previous screen and enter from the right |
+| F2 | Go to the next screen and enter from the left (via the rope in the bonus room) |
+| F3 | Gain one life, up to six |
+| F4 / F5 | Toggle music / sound effects |
+| F6 | Toggle invincibility. The hero takes no damage while **INVINCIBLE** appears below the HUD. |
+| F12 | Toggle the collision overlay |
+| Esc | Quit |
+
+F1 and F2 step through rooms in file order within the current level.
+Invincibility stays on across rooms and levels. Each new game starts with it off.
+After Game Over, press Space or Ctrl to return to the intro.
 
 ## Building
 
-Requires Rust 1.85 or newer (edition 2024).
+Requires Rust 1.100.0 or newer (edition 2024).
 
 ```bash
-cargo build --release         # produces target/release/bounty-hunter
+cargo build --locked --release
 ```
 
-### System dependencies (Linux)
+Cargo writes the binary to `target/release/` as `bounty-hunter` on Linux and
+macOS or `bounty-hunter.exe` on Windows.
+
+### System dependencies (Debian and Ubuntu)
 
 ```
 sudo apt-get install libasound2-dev pkg-config libxkbcommon-dev libwayland-dev
 ```
 
-macOS and Windows build with nothing beyond the Rust toolchain.
+The macOS audio backend requires macOS 14.2 or newer.
+
+## Publishing a release
+
+1. Update `PROGRESS.md` with the changes since the previous release.
+2. Set the package version in `Cargo.toml` to the new release number. Run
+   `cargo build` to refresh the package entry in `Cargo.lock`.
+3. Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`
+   and `cargo test --locked`. Commit the version, lockfile and progress log.
+4. Merge the version commit into `main` on GitHub. On a push to `main`, the
+   workflow builds and tests on Ubuntu, macOS and Windows. Once all three
+   jobs pass, it creates the `v<version>` tag and GitHub Release, generates
+   release notes and attaches the three executables. If that release already
+   exists, the workflow skips publication.
+
+See the [build and release workflow](.github/workflows/build.yml).
 
 ## Project layout
 
 | Path                 | Purpose                                              |
 |----------------------|------------------------------------------------------|
-| `src/`               | Rust source (single crate — see `CLAUDE.md`)         |
+| `src/`               | Rust source (single crate — see `AGENTS.md`)         |
 | `assets/`            | Converted assets (PNG, RON, MOD, raw PCM)            |
 | `Original/`          | Original Amiga sources + IFF graphics (read-only)    |
 | `PROGRESS.md`        | Phase-by-phase conversion log                        |
 | `PLAN.md`            | High-level porting strategy                          |
-| `CLAUDE.md`          | Coding conventions and project rules                 |
+| `AGENTS.md`          | Coding conventions and project rules                 |
 
 ## Tech
 

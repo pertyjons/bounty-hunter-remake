@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use macroquad::prelude::*;
 
 use crate::assets::ASSETS;
+use crate::level::Level;
 
 /// A loaded sprite with both GPU texture (for rendering) and CPU image (for pixel collision).
 pub(crate) struct SpriteData {
@@ -43,11 +44,11 @@ fn resolve_sprite_path(name: &str, filenames: &HashMap<String, String>) -> Optio
 
 impl SpriteCache {
     /// Load all sprite data needed for a level's enemies.
-    pub(crate) fn load(sprite_names: &[String]) -> Result<Self, String> {
+    pub(crate) fn load(level: &Level) -> Result<Self, String> {
         let filenames = build_filename_map();
         let mut sprites = HashMap::new();
 
-        for name in sprite_names {
+        for name in level.sprite_names() {
             if sprites.contains_key(name) {
                 continue;
             }
@@ -56,7 +57,7 @@ impl SpriteCache {
             let image = crate::assets::load_image(&path)?;
             let texture = Texture2D::from_image(&image);
             texture.set_filter(FilterMode::Nearest);
-            sprites.insert(name.clone(), SpriteData { texture, image });
+            sprites.insert(name.to_owned(), SpriteData { texture, image });
         }
         Ok(Self { sprites })
     }

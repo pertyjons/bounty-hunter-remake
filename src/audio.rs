@@ -285,7 +285,7 @@ impl Mixer {
         self.cooldowns[idx] = sample.wait_frames;
     }
 
-    fn render(&mut self, output: &mut [f32], channels: usize) {
+    fn render<T: SizedSample + FromSample<f32>>(&mut self, output: &mut [T], channels: usize) {
         for frame in output.chunks_mut(channels) {
             let (mut l, mut r) = self.next_stereo_frame();
             l = l.clamp(-1.0, 1.0);
@@ -293,14 +293,12 @@ impl Mixer {
             match channels {
                 0 => {}
                 1 => {
-                    frame[0] = (l + r) * 0.5;
+                    frame[0] = T::from_sample((l + r) * 0.5);
                 }
                 _ => {
-                    frame[0] = l;
-                    frame[1] = r;
-                    for s in frame.iter_mut().skip(2) {
-                        *s = 0.0;
-                    }
+                    frame[0] = T::from_sample(l);
+                    frame[1] = T::from_sample(r);
+                    frame[2..].fill(T::EQUILIBRIUM);
                 }
             }
         }
@@ -370,8 +368,8 @@ impl std::fmt::Display for InitError {
     }
 }
 
-impl From<cpal::DefaultStreamConfigError> for InitError {
-    fn from(e: cpal::DefaultStreamConfigError) -> Self {
+impl From<cpal::Error> for InitError {
+    fn from(e: cpal::Error) -> Self {
         Self(e.to_string())
     }
 }
@@ -428,7 +426,7 @@ fn try_init(
                 rx,
             };
 
-            match build_stream(&device, &config, sample_format, channels, mixer) {
+            match build_stream(&device, config, sample_format, channels, mixer) {
                 Ok(stream) => {
                     if let Err(e) = stream.play() {
                         eprintln!("[audio] failed to start stream: {e}");
@@ -484,7 +482,7 @@ fn find_output_device(host: &cpal::Host, needle: &str) -> Result<cpal::Device, I
 
 fn build_stream(
     device: &cpal::Device,
-    config: &StreamConfig,
+    config: StreamConfig,
     sample_format: SampleFormat,
     channels: usize,
     mixer: Mixer,
@@ -496,9 +494,11 @@ fn build_stream(
         SampleFormat::I16 => build_typed::<i16>(device, config, channels, mixer, err_fn)?,
         SampleFormat::U16 => build_typed::<u16>(device, config, channels, mixer, err_fn)?,
         SampleFormat::I8 => build_typed::<i8>(device, config, channels, mixer, err_fn)?,
+        SampleFormat::I24 => build_typed::<cpal::I24>(device, config, channels, mixer, err_fn)?,
         SampleFormat::I32 => build_typed::<i32>(device, config, channels, mixer, err_fn)?,
         SampleFormat::I64 => build_typed::<i64>(device, config, channels, mixer, err_fn)?,
         SampleFormat::U8 => build_typed::<u8>(device, config, channels, mixer, err_fn)?,
+        SampleFormat::U24 => build_typed::<cpal::U24>(device, config, channels, mixer, err_fn)?,
         SampleFormat::U32 => build_typed::<u32>(device, config, channels, mixer, err_fn)?,
         SampleFormat::U64 => build_typed::<u64>(device, config, channels, mixer, err_fn)?,
         SampleFormat::F64 => build_typed::<f64>(device, config, channels, mixer, err_fn)?,
@@ -510,32 +510,20 @@ fn build_stream(
 
 fn build_typed<T>(
     device: &cpal::Device,
-    config: &StreamConfig,
+    config: StreamConfig,
     channels: usize,
     mut mixer: Mixer,
-    err_fn: impl FnMut(cpal::StreamError) + Send + 'static,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, InitError>
 where
     T: SizedSample + FromSample<f32>,
 {
-    // Reusable scratch buffer so we render into f32 first, then cast.
-    // `render` writes every position unconditionally, so no explicit zero-fill
-    // is required after resizing.
-    let mut scratch: Vec<f32> = Vec::new();
-
     let stream = device
         .build_output_stream(
             config,
             move |output: &mut [T], _| {
                 mixer.process_commands();
-                if scratch.len() < output.len() {
-                    scratch.resize(output.len(), 0.0);
-                }
-                let scratch = &mut scratch[..output.len()];
-                mixer.render(scratch, channels);
-                for (out, src) in output.iter_mut().zip(scratch.iter()) {
-                    *out = T::from_sample(*src);
-                }
+                mixer.render(output, channels);
             },
             err_fn,
             None,
@@ -612,4 +600,43 @@ fn load_sfx_bank(_output_rate: SampleRate) -> Result<Vec<SfxSample>, InitError> 
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::Sample;
+
+    #[test]
+    fn mixer_writes_pcm_samples_and_silences_unused_channels() {
+        let mut mixer = Mixer {
+            output_rate: SampleRate(48_000),
+            music_state: None,
+            music_active: None,
+            music_bank: Vec::new(),
+            sfx_bank: Vec::new(),
+            active_voices: ArrayVec::new(),
+            cooldowns: [0; SfxId::COUNT],
+            music_vol: 1.0,
+            sfx_vol: 1.0,
+            music_muted: Arc::new(AtomicBool::new(false)),
+            sfx_muted: Arc::new(AtomicBool::new(false)),
+            rx: bounded(1).1,
+        };
+        mixer.active_voices.push(SfxVoice {
+            id: SfxId::Jump,
+            pos: 0.0,
+            rate_ratio: 1.0,
+            volume: 1.0,
+            data: Arc::from([64, -64, 0]),
+        });
+
+        let mut stereo_with_extra_channels = [0_u16; 4];
+        mixer.render(&mut stereo_with_extra_channels, 4);
+        assert_eq!(stereo_with_extra_channels, [49152, 49152, 32768, 32768]);
+
+        let mut mono = [cpal::I24::from_sample(0.0_f32); 2];
+        mixer.render(&mut mono, 1);
+        assert_eq!(mono.map(|sample| sample.inner()), [-4_194_304, 0]);
+    }
 }

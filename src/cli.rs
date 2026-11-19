@@ -100,10 +100,7 @@ fn list_audio_devices() {
     print_pipewire_sinks();
 
     let host = cpal::default_host();
-    let default_name: Option<String> = host
-        .default_output_device()
-        .and_then(|d| d.description().ok())
-        .map(|desc| desc.name().to_string());
+    let default_device = host.default_output_device();
 
     println!("Available audio output devices:");
     println!("(select with --audio-device <NAME> or --audio-device <INDEX>)");
@@ -120,7 +117,7 @@ fn list_audio_devices() {
                 };
 
                 let name = desc.name();
-                let is_default = default_name.as_deref() == Some(name);
+                let is_default = default_device.as_ref() == Some(&d);
 
                 let mut tags: Vec<String> = Vec::new();
                 if is_default {

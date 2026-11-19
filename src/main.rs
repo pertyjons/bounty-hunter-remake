@@ -22,7 +22,7 @@ use audio::AudioEngine;
 use collision::{ScreenCollision, TileCollisionData};
 use hud::{Hud, HudState};
 use input::InputState;
-use level::Level;
+use level::{Level, LevelId};
 use player::{Player, PlayerSprites};
 use states::GameState;
 use types::{
@@ -72,14 +72,8 @@ async fn run() -> Result<(), String> {
     let cli_args = cli::parse();
     let audio = AudioEngine::new(cli_args.audio_device.as_deref()).await;
     let player_sprites = PlayerSprites::load()?;
-    let level = Level::load_level1()?;
-    let enemy_data = enemy::load_enemy_data("levels/level1/screens.ron")?;
-    let sprite_names: Vec<String> = enemy_data
-        .screens
-        .values()
-        .flat_map(|s| s.enemies.iter().map(|e| e.sprite.clone()))
-        .collect();
-    let sprite_cache = sprites::SpriteCache::load(&sprite_names)?;
+    let mut level = Level::load(LevelId::First)?;
+    let mut sprite_cache = sprites::SpriteCache::load(&level)?;
     let fire_sprites = effects::FireSprites::load()?;
     let explosion_tex = assets::load_texture("sprites/explosion.png");
     let wall_explosion_tex = assets::load_texture("sprites/wall_explosion.png");
@@ -96,20 +90,25 @@ async fn run() -> Result<(), String> {
     let mut player = Player::new(level.start_x, level.start_y);
     let mut debug_collision = false;
     let mut invulnerable: u16 = 0;
+    let mut immortal = false;
     let mut fire = effects::FireProjectile::new();
     let mut player_fire_pose = false;
     let mut explosions: Vec<effects::Explosion> = Vec::new();
-    let mut enemies = spawn_enemies(&enemy_data, current_screen);
-    let mut prev_screen = current_screen;
     let mut state_timer: u32 = 0;
 
     // Fixed timestep accumulator: run game logic at exactly 50 FPS (PAL timing).
     // Rendering happens every frame, but game ticks only when enough time has accumulated.
     let tick_duration = 1.0 / TARGET_FPS as f64;
     let mut accumulator: f64 = 0.0;
+    let mut intro_key = None;
 
     loop {
         let input = InputState::poll();
+        if state == GameState::Intro
+            && let Some(key) = intro::IntroState::pressed_key()
+        {
+            intro_key = Some(key);
+        }
 
         if is_key_pressed(KeyCode::Escape) {
             break;
@@ -118,6 +117,10 @@ async fn run() -> Result<(), String> {
         // Toggle debug overlay
         if is_key_pressed(KeyCode::F12) {
             debug_collision = !debug_collision;
+        }
+
+        if state == GameState::Playing && is_key_pressed(KeyCode::F6) {
+            immortal = !immortal;
         }
 
         // Audio mute toggles
@@ -139,31 +142,24 @@ async fn run() -> Result<(), String> {
             // --- State machine ---
             match state {
                 GameState::Intro => {
-                    let start_game = intro_state.update(input.fire);
+                    let start_game = intro_state.update(intro_key.take());
                     if start_game {
                         state = GameState::Playing;
                         hud_state = HudState::default();
+                        level = Level::load(LevelId::First)?;
+                        sprite_cache = sprites::SpriteCache::load(&level)?;
                         current_screen = level.start_screen;
                         player = Player::new(level.start_x, level.start_y);
                         invulnerable = 0;
+                        immortal = false;
                         fire.deactivate();
                         player_fire_pose = false;
                         explosions.clear();
-                        enemies = spawn_enemies(&enemy_data, current_screen);
-                        prev_screen = current_screen;
                         audio.play_music(MusicId::Level1, MusicStartPos(0));
                     }
                 }
 
                 GameState::Playing => {
-                    // Debug screen navigation
-                    if is_key_pressed(KeyCode::F1) && current_screen > 0 {
-                        current_screen -= 1;
-                    }
-                    if is_key_pressed(KeyCode::F2) && current_screen < level.screens.len() - 1 {
-                        current_screen += 1;
-                    }
-
                     // Cheat: F3 grants an extra life (capped at MAX_LIVES).
                     if is_key_pressed(KeyCode::F3) {
                         hud_state.lives.0 = hud_state.lives.0.saturating_add(1).min(MAX_LIVES);
@@ -178,8 +174,8 @@ async fn run() -> Result<(), String> {
                     // 6. TestShoot (fire system)
                     // 7. MoveEnemies (enemy AI + animation)
 
-                    let screen_collision =
-                        ScreenCollision::new(&level.screens[current_screen], &tile_collision);
+                    let room = &mut level.screens[current_screen.0];
+                    let screen_collision = ScreenCollision::new(&room.map, &tile_collision);
 
                     // 1-4. Player input + movement + collision with terrain
                     player.update(&input, &screen_collision, &player_sprites, &audio);
@@ -187,14 +183,19 @@ async fn run() -> Result<(), String> {
                     // GetJoystick/MoveGubbe parity: fire pose uses Fire flag state before TestShoot.
                     player_fire_pose = fire.active || (input.fire && hud_state.firepower.0 >= 2);
 
+                    for exp in &mut explosions {
+                        exp.update();
+                    }
+                    explosions.retain(|e| e.is_active());
+
                     // 5. Player-enemy collision (pixel-perfect, first match only)
                     let walk_images = player_sprites.walk_images();
                     let fire_images = player_sprites.fire_images();
                     let duck_images = player_sprites.duck_images();
                     let col_result = combat::check_collisions(
                         &player,
-                        &mut enemies,
-                        invulnerable,
+                        &mut room.enemies,
+                        !immortal && invulnerable == 0,
                         hud_state.lives,
                         &sprite_cache,
                         walk_images,
@@ -233,9 +234,10 @@ async fn run() -> Result<(), String> {
                     fire.update();
                     let new_explosions = effects::process_fire_collisions(
                         &mut fire,
-                        &mut enemies,
+                        &mut room.enemies,
                         &screen_collision,
                         &mut hud_state.score,
+                        &mut room.kills,
                         &fire_sprites,
                         &sprite_cache,
                         &audio,
@@ -243,41 +245,53 @@ async fn run() -> Result<(), String> {
                     explosions.extend(new_explosions);
 
                     // 7. Enemy AI + animation (after collision checks)
-                    for e in &mut enemies {
-                        e.update();
+                    for enemy in &mut room.enemies {
+                        match enemy.update(room.kills) {
+                            Some(enemy::ScriptEvent::StopMusic) => audio.stop_music(),
+                            Some(enemy::ScriptEvent::PlayMusic(pos)) => {
+                                audio.play_music(level.id.music(), pos)
+                            }
+                            Some(enemy::ScriptEvent::Explode) => {
+                                explosions.push(effects::Explosion::large(enemy.x, enemy.y));
+                                audio.play_sfx(types::SfxId::DieEnemy);
+                            }
+                            None => {}
+                        }
                     }
-
-                    for exp in &mut explosions {
-                        exp.update();
-                    }
-                    explosions.retain(|e| e.is_active());
 
                     // ASM Misc (MissionAD40+.asm line 246): decrement Time each frame until zero.
                     if hud_state.time > 0 {
                         hud_state.time -= 1;
                     }
 
+                    let previous = current_screen;
                     // 5. Screen transitions
-                    if player.x >= TRANSITION_RIGHT_X && level.can_go_right(current_screen) {
-                        current_screen += 1;
+                    if player.x >= TRANSITION_RIGHT_X
+                        && let Some(next) = level.neighbor(current_screen, 1, 0)
+                    {
+                        current_screen = next;
                         player.x = ENTER_FROM_LEFT_X;
-                    } else if player.x <= TRANSITION_LEFT_X && level.can_go_left(current_screen) {
-                        current_screen -= 1;
+                    } else if player.x <= TRANSITION_LEFT_X
+                        && let Some(next) = level.neighbor(current_screen, -1, 0)
+                    {
+                        current_screen = next;
                         player.x = ENTER_FROM_RIGHT_X;
-                    } else if player.y <= TRANSITION_UP_Y && level.can_go_up(current_screen) {
-                        current_screen -= level.x_size;
+                    } else if player.y <= TRANSITION_UP_Y
+                        && let Some(next) = level.neighbor(current_screen, 0, -1)
+                    {
+                        current_screen = next;
                         player.y += ENTER_FROM_BOTTOM_DY;
-                    } else if player.y >= TRANSITION_DOWN_Y && level.can_go_down(current_screen) {
-                        current_screen += level.x_size;
+                    } else if player.y >= TRANSITION_DOWN_Y
+                        && let Some(next) = level.neighbor(current_screen, 0, 1)
+                    {
+                        current_screen = next;
                         player.y += ENTER_FROM_TOP_DY;
                     }
 
-                    if current_screen != prev_screen {
-                        enemies = spawn_enemies(&enemy_data, current_screen);
+                    if current_screen != previous {
                         fire.deactivate();
                         player_fire_pose = false;
                         explosions.clear();
-                        prev_screen = current_screen;
                     }
 
                     // 6. State transitions
@@ -285,11 +299,24 @@ async fn run() -> Result<(), String> {
                         state = GameState::GameOver;
                         state_timer = 0;
                         audio.play_music(MusicId::Intromus, MusicStartPos(44));
-                    }
-                    if col_result.trigger_exit {
-                        state = GameState::Outro;
-                        state_timer = 0;
-                        audio.play_music(MusicId::Outro, MusicStartPos(0));
+                    } else if col_result.trigger_exit {
+                        hud_state.score.0 += hud_state.time;
+                        if let Some(next) = level.id.next() {
+                            level = Level::load(next)?;
+                            sprite_cache = sprites::SpriteCache::load(&level)?;
+                            current_screen = level.start_screen;
+                            player = Player::new(level.start_x, level.start_y);
+                            hud_state.time = 40_000;
+                            fire.deactivate();
+                            explosions.clear();
+                            player_fire_pose = false;
+                            invulnerable = 0;
+                            audio.play_music(next.music(), MusicStartPos(0));
+                        } else {
+                            state = GameState::Outro;
+                            state_timer = 0;
+                            audio.play_music(MusicId::Outro, MusicStartPos(0));
+                        }
                     }
                 }
 
@@ -315,6 +342,31 @@ async fn run() -> Result<(), String> {
             }
         } // end while accumulator >= tick_duration
 
+        // Handle each debug key press once, including frames without a simulation tick.
+        if state == GameState::Playing {
+            let direction = match (is_key_pressed(KeyCode::F1), is_key_pressed(KeyCode::F2)) {
+                (true, false) => Some(player::Direction::Left),
+                (false, true) => Some(player::Direction::Right),
+                _ => None,
+            };
+            if let Some(direction) = direction
+                && let Some((next, entrant)) = debug::screen_entry(
+                    &level,
+                    current_screen,
+                    &player,
+                    direction,
+                    &tile_collision,
+                    player_sprites.feet_mask(direction, 0),
+                )
+            {
+                current_screen = next;
+                player = entrant;
+                fire.deactivate();
+                player_fire_pose = false;
+                explosions.clear();
+            }
+        }
+
         // --- Rendering (runs every display frame, independent of game tick rate) ---
         set_camera(&Camera2D {
             render_target: Some(render_target.clone()),
@@ -331,8 +383,9 @@ async fn run() -> Result<(), String> {
             }
 
             GameState::Playing => {
-                renderer::draw_tilemap(&tileset, &level.screens[current_screen]);
-                renderer::draw_enemies(&enemies, &sprite_cache);
+                // The original foreground playfield masks enemy sprites wherever its palette index is nonzero.
+                renderer::draw_enemies(&level.screens[current_screen.0].enemies, &sprite_cache);
+                renderer::draw_tilemap(&tileset, &level.screens[current_screen.0].map);
                 effects::draw_fire(&fire, &fire_sprites);
                 effects::draw_explosions(
                     &explosions,
@@ -347,20 +400,23 @@ async fn run() -> Result<(), String> {
 
                 if debug_collision {
                     let screen_collision =
-                        ScreenCollision::new(&level.screens[current_screen], &tile_collision);
+                        ScreenCollision::new(&level.screens[current_screen.0].map, &tile_collision);
                     debug::draw_collision_overlay(
                         &screen_collision,
                         &player,
                         &player_sprites,
-                        &enemies,
+                        &level.screens[current_screen.0].enemies,
                         &fire,
                     );
                 }
                 hud.draw(&hud_state);
+                if immortal {
+                    draw_text("INVINCIBLE", 4.0, 232.0, 12.0, YELLOW);
+                }
             }
 
             GameState::GameOver => {
-                renderer::draw_tilemap(&tileset, &level.screens[current_screen]);
+                renderer::draw_tilemap(&tileset, &level.screens[current_screen.0].map);
                 draw_rectangle(0.0, 0.0, 320.0, 200.0, Color::new(0.0, 0.0, 0.0, 0.6));
                 if let Some(ref tex) = intro_assets.gameover {
                     let x = (GAME_WIDTH as f32 - tex.width()) / 2.0;
@@ -410,20 +466,6 @@ async fn run() -> Result<(), String> {
     }
 
     Ok(())
-}
-
-/// Create runtime enemy instances for a screen.
-fn spawn_enemies(data: &enemy::LevelEnemyData, screen_index: usize) -> Vec<enemy::Enemy> {
-    let screen_num = (screen_index + 1) as u32;
-    if let Some(screen_data) = data.screens.get(&screen_num) {
-        screen_data
-            .enemies
-            .iter()
-            .map(|def| enemy::Enemy::from_def(def.clone()))
-            .collect()
-    } else {
-        Vec::new()
-    }
 }
 
 #[macroquad::main(window_conf)]

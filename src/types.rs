@@ -26,6 +26,11 @@ impl TileIndex {
 #[must_use]
 pub(crate) struct ScreenIndex(pub(crate) usize);
 
+/// Projectile kills on this screen during the current level.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[must_use]
+pub(crate) struct ScreenKills(pub(crate) u16);
+
 /// Player score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[must_use]

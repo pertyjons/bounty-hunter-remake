@@ -162,7 +162,7 @@ fn pixel_perfect_overlap(
 pub(crate) fn check_collisions(
     player: &Player,
     enemies: &mut [Enemy],
-    invulnerable: u16,
+    can_take_damage: bool,
     lives: Lives,
     sprite_cache: &SpriteCache,
     walk_images: (&macroquad::prelude::Image, &macroquad::prelude::Image),
@@ -199,7 +199,7 @@ pub(crate) fn check_collisions(
         // ASM processes only the FIRST collision and returns (line 746-751).
         match enemy.def.enemy_type {
             EnemyType::Enemy | EnemyType::Hurt => {
-                if invulnerable == 0 {
+                if can_take_damage {
                     result.lives_delta = -1;
                     // Explosion + sound fire on every life loss (ASM 787-791),
                     // not just the last one.

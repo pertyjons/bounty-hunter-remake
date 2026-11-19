@@ -1,10 +1,67 @@
 use macroquad::prelude::*;
 
-use crate::collision::ScreenCollision;
+use crate::collision::{ScreenCollision, TileCollisionData};
 use crate::effects::FireProjectile;
 use crate::enemy::{Enemy, EnemyType};
-use crate::player::{FeetMask, Player, PlayerSprites};
-use crate::types::{GAME_HEIGHT, GAME_WIDTH};
+use crate::level::Level;
+use crate::player::{Direction, FeetMask, Player, PlayerSprites};
+use crate::types::{GAME_HEIGHT, GAME_WIDTH, ScreenIndex, TILE_SIZE};
+
+/// Place the player at the nearest usable entrance when stepping through maps in file order.
+pub(crate) fn screen_entry(
+    level: &Level,
+    current: ScreenIndex,
+    player: &Player,
+    direction: Direction,
+    tiles: &TileCollisionData,
+    feet_mask: FeetMask,
+) -> Option<(ScreenIndex, Player)> {
+    let index = match direction {
+        Direction::Left => current.0.checked_sub(1)?,
+        Direction::Right => current.0 + 1,
+    };
+    let room = level.screens.get(index)?;
+    let next = ScreenIndex(index);
+    // The isolated bonus room is reached from below on a rope.
+    if level.neighbor(next, -1, 0).is_none()
+        && level.neighbor(next, 1, 0).is_none()
+        && level.neighbor(next, 0, 1).is_some()
+        && let Some(rope) = room.enemies.iter().find(|e| {
+            e.def.enemy_type == EnemyType::FollowY
+                && e.y + i32::from(e.def.height) == GAME_HEIGHT as i32
+        })
+    {
+        return Some((next, Player::new(rope.x, crate::TRANSITION_DOWN_Y - 1)));
+    }
+
+    let collision = ScreenCollision::new(&room.map, tiles);
+    let width = PLAYER_WIDTH;
+    let height = PLAYER_HEIGHT;
+    let right = GAME_WIDTH as i32 - width;
+    for inset in 0..=right {
+        let x = match direction {
+            Direction::Right => inset,
+            Direction::Left => right - inset,
+        };
+        // Ground masks exist only on the first scanline of each tile row.
+        let entry_y = (0..GAME_HEIGHT as i32)
+            .step_by(TILE_SIZE as usize)
+            .filter(|&feet| {
+                feet >= height && collision.find_mark_row(x, feet, feet_mask, 1).is_some()
+            })
+            .map(|feet| feet - height)
+            .filter(|&y| {
+                (y..y + height).all(|py| (x..x + width).all(|px| !collision.is_wall_at(px, py)))
+            })
+            .min_by_key(|&y| y.abs_diff(player.y));
+        if let Some(y) = entry_y {
+            let mut entrant = Player::new(x, y);
+            entrant.direction = direction;
+            return Some((next, entrant));
+        }
+    }
+    None
+}
 
 /// Semi-transparent red for wall collision pixels.
 const WALL_COLOR: Color = Color::new(1.0, 0.0, 0.0, 0.5);
@@ -159,7 +216,7 @@ fn draw_sprite_collision_debug(player: &Player, enemies: &[Enemy], fire: &FirePr
         // Show enemy type label
         if overlaps_player {
             draw_text(
-                &format!("{:?}", enemy.def.enemy_type),
+                format!("{:?}", enemy.def.enemy_type),
                 ex as f32,
                 (ey - 2) as f32,
                 8.0,
@@ -227,6 +284,91 @@ fn draw_feet_mask_points(
                 size,
                 size,
                 color,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::LevelId;
+
+    #[test]
+    fn debug_navigation_enters_each_room_from_the_correct_edge() {
+        let image = crate::assets::load_image("level1/background1.png").unwrap();
+        let tiles = TileCollisionData::from_tileset(&image);
+        let player = Player::new(160, 95);
+        let standing_mask = |name| {
+            FeetMask::from_sprite_frame(
+                &crate::assets::load_image(&format!("sprites/player_walk_{name}.png")).unwrap(),
+                0,
+                PLAYER_HEIGHT as usize,
+            )
+        };
+        let left = standing_mask("left");
+        let right = standing_mask("right");
+        for id in [LevelId::First, LevelId::Second] {
+            let level = Level::load(id).unwrap();
+            let last = level.screens.len() - 1;
+            for i in 0..last {
+                for (from, direction, to) in
+                    [(i, Direction::Right, i + 1), (i + 1, Direction::Left, i)]
+                {
+                    let mask = if direction == Direction::Right {
+                        right
+                    } else {
+                        left
+                    };
+                    let (screen, entrant) =
+                        screen_entry(&level, ScreenIndex(from), &player, direction, &tiles, mask)
+                            .unwrap();
+                    assert_eq!(screen, ScreenIndex(to));
+                    if id == LevelId::Second && to == 12 {
+                        assert_eq!((entrant.x, entrant.y), (132, 178));
+                        continue;
+                    }
+                    let distance = match direction {
+                        Direction::Right => entrant.x,
+                        Direction::Left => GAME_WIDTH as i32 - PLAYER_WIDTH - entrant.x,
+                    };
+                    assert!(
+                        distance <= PLAYER_WIDTH,
+                        "{id:?} room {to} inset {distance}"
+                    );
+                    let map = ScreenCollision::new(&level.screens[to].map, &tiles);
+                    assert_eq!(
+                        map.find_mark_row(entrant.x, entrant.feet_y(), mask, 1),
+                        Some(0)
+                    );
+                    for x in entrant.x..entrant.x + PLAYER_WIDTH {
+                        for y in entrant.y..entrant.feet_y() {
+                            assert!(!map.is_wall_at(x, y));
+                        }
+                    }
+                }
+            }
+            assert!(
+                screen_entry(
+                    &level,
+                    ScreenIndex(0),
+                    &player,
+                    Direction::Left,
+                    &tiles,
+                    left
+                )
+                .is_none()
+            );
+            assert!(
+                screen_entry(
+                    &level,
+                    ScreenIndex(last),
+                    &player,
+                    Direction::Right,
+                    &tiles,
+                    right
+                )
+                .is_none()
             );
         }
     }

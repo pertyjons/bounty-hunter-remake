@@ -77,12 +77,16 @@ def parse_screen_enemies(screen_lines, base_line):
 
     # First pass: find all movetable labels (any label whose first dc.w contains EN_)
     for i, line in enumerate(screen_lines):
-        stripped = line.strip()
-        m = re.match(r'(\.\w+)\s+dc\.w\s+(.*)', stripped)
-        if m and 'EN_' in m.group(2):
-            label = m.group(1)
-            commands = parse_movetable(screen_lines, i)
-            movetables[label] = commands
+        label_match = re.match(r'(\.\w+)\s*(.*)', line.split(';')[0].strip())
+        if not label_match:
+            continue
+        label, first = label_match.groups()
+        j = i
+        while not first and j + 1 < len(screen_lines):
+            j += 1
+            first = screen_lines[j].split(';')[0].strip()
+        if re.match(r'dc\.w\s+EN_', first):
+            movetables[label] = parse_movetable(screen_lines, j)
 
     # Second pass: find enemy struct labels and parse them
     for i, line in enumerate(screen_lines):
@@ -139,21 +143,18 @@ def parse_movetable(lines, start_idx):
                     # Commands take 2 args (total 3 words including command)
                     arg1 = vals[j + 1] if j + 1 < len(vals) else 0
                     arg2 = vals[j + 2] if j + 2 < len(vals) else 0
+                    if cmd_name == "Jump":
+                        assert arg1 % 6 == 0
+                        arg1 //= 6
                     commands.append((cmd_name, arg1, arg2))
                     j += 3
                     continue
                 j += 1
 
-        # Stop at empty line or new label (not movetable continuation)
         i += 1
-        if i < len(lines):
-            next_stripped = lines[i].strip()
-            # Continue if it's a dc.w without a label
-            if next_stripped.startswith('dc.w'):
-                continue
-            # Continue if it starts with tab/space and has dc.w
-            if next_stripped and not next_stripped.startswith('.') and 'dc.w' in next_stripped:
-                continue
+        while i < len(lines) and not lines[i].split(';')[0].strip():
+            i += 1
+        if i == len(lines) or not lines[i].strip().startswith('dc.w'):
             break
 
     return commands
@@ -253,11 +254,11 @@ def parse_enemy_struct(lines, start_idx, movetables):
     }
 
 
-def generate_ron(screens):
+def generate_ron(screens, level="Level 1", source="Level1.1.asm"):
     """Generate screens.ron from parsed data."""
     out = []
-    out.append('// Level 1 - All screens with enemies and AI tables')
-    out.append('// Auto-generated from Level1.1.asm by extract_enemies.py')
+    out.append(f'// {level} - All screens with enemies and AI tables')
+    out.append(f'// Auto-generated from {source}')
     out.append('(')
     out.append('    screens: {')
 

@@ -234,7 +234,7 @@ const INTRO_SCRIPT: &[TextCmd] = &[
     TextCmd::Text("IN THE FUTURE."),
     TextCmd::NewLine,
     TextCmd::NewLine,
-    TextCmd::Text("PRESS FIREBUTTON AS IF YOU HAVEN'T ALREADY"),
+    TextCmd::Text("PRESS SPACE, ENTER OR CTRL TO START"),
     TextCmd::NewLine,
     TextCmd::NewLine,
     TextCmd::Text("PRESS ESCAPE AT GAMEOVER TO QUIT"),
@@ -401,7 +401,6 @@ impl ClearTextState {
 pub(crate) struct IntroState {
     phase: IntroPhase,
     seen_presents_once: bool,
-    waiting_for_fire_release: bool,
 
     presents_counter: u32,
     presents_second_image: bool,
@@ -431,7 +430,6 @@ impl IntroState {
         Self {
             phase: IntroPhase::Presents,
             seen_presents_once: false,
-            waiting_for_fire_release: true,
 
             presents_counter: 0,
             presents_second_image: false,
@@ -466,35 +464,43 @@ impl IntroState {
         }
     }
 
-    pub(crate) fn update(&mut self, fire_pressed: bool) -> bool {
+    pub(crate) fn pressed_key() -> Option<KeyCode> {
+        [
+            KeyCode::Space,
+            KeyCode::Enter,
+            KeyCode::KpEnter,
+            KeyCode::LeftControl,
+            KeyCode::RightControl,
+        ]
+        .into_iter()
+        .find(|&key| is_key_pressed(key))
+    }
+
+    pub(crate) fn update(&mut self, pressed: Option<KeyCode>) -> bool {
         match self.phase {
             IntroPhase::Presents => {
                 self.update_presents_phase();
-                if self.presents_counter >= PRESENTS_END_COUNTER {
+                if matches!(
+                    pressed,
+                    Some(KeyCode::Enter | KeyCode::KpEnter | KeyCode::Space)
+                ) || self.presents_counter >= PRESENTS_END_COUNTER
+                {
                     self.seen_presents_once = true;
                     self.enter_image_cycle();
                 }
                 false
             }
             IntroPhase::ImageCycle => {
-                if self.waiting_for_fire_release {
-                    if fire_pressed {
-                        return false;
-                    }
-                    self.waiting_for_fire_release = false;
-                }
-
                 self.step_intro_text();
                 self.step_picture_cycle();
 
-                fire_pressed
+                pressed.is_some()
             }
         }
     }
 
     fn enter_image_cycle(&mut self) {
         self.phase = IntroPhase::ImageCycle;
-        self.waiting_for_fire_release = true;
         self.font_colors = FontColors::intro_default();
         self.pic_counter = PIC_START_DELAY;
         self.pic_chose = 0;
@@ -705,10 +711,10 @@ impl IntroState {
                     self.font_colors,
                 );
             }
-        } else if self.presents_second_image {
-            if let Some(ref tex) = assets.shadowfighter {
-                draw_texture(tex, PRESENTS_X, PRESENTS_Y, WHITE);
-            }
+        } else if self.presents_second_image
+            && let Some(ref tex) = assets.shadowfighter
+        {
+            draw_texture(tex, PRESENTS_X, PRESENTS_Y, WHITE);
         }
     }
 
@@ -754,19 +760,20 @@ impl IntroState {
                 draw_bitmap_text(font, text, *x, *y, self.font_colors);
             }
 
-            if !self.clear_text.active && self.wait_timer == 0 {
-                if let Some(TextCmd::Text(text)) = INTRO_SCRIPT.get(self.cmd_index) {
-                    let revealed_len = self.chars_revealed.min(text.len());
-                    if revealed_len > 0 {
-                        let revealed = &text[..revealed_len];
-                        draw_bitmap_text(
-                            font,
-                            revealed,
-                            self.line_start_x,
-                            self.line_start_y,
-                            self.font_colors,
-                        );
-                    }
+            if !self.clear_text.active
+                && self.wait_timer == 0
+                && let Some(TextCmd::Text(text)) = INTRO_SCRIPT.get(self.cmd_index)
+            {
+                let revealed_len = self.chars_revealed.min(text.len());
+                if revealed_len > 0 {
+                    let revealed = &text[..revealed_len];
+                    draw_bitmap_text(
+                        font,
+                        revealed,
+                        self.line_start_x,
+                        self.line_start_y,
+                        self.font_colors,
+                    );
                 }
             }
         }
@@ -1000,5 +1007,31 @@ impl IntroAssets {
 
     fn load_tex(path: &str) -> Option<Texture2D> {
         crate::assets::load_texture(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skipping_the_credits_and_starting_require_separate_presses() {
+        for skip in [KeyCode::Space, KeyCode::Enter, KeyCode::KpEnter] {
+            for start in [
+                KeyCode::Space,
+                KeyCode::Enter,
+                KeyCode::KpEnter,
+                KeyCode::LeftControl,
+                KeyCode::RightControl,
+            ] {
+                let mut intro = IntroState::new();
+                assert!(!intro.update(Some(KeyCode::LeftControl)));
+                assert_eq!(intro.phase, IntroPhase::Presents);
+                assert!(!intro.update(Some(skip)));
+                assert_eq!(intro.phase, IntroPhase::ImageCycle);
+                assert!(!intro.update(None));
+                assert!(intro.update(Some(start)));
+            }
+        }
     }
 }

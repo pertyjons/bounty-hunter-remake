@@ -45,7 +45,7 @@ pub(crate) struct FeetMask(pub(crate) u16);
 impl FeetMask {
     /// Compute feet mask for one animation frame by ORing the bottom N rows.
     /// Matches original fixfeetmask (MissionAD40+.asm line 1899).
-    fn from_sprite_frame(image: &Image, frame_x: usize, height: usize) -> Self {
+    pub(crate) fn from_sprite_frame(image: &Image, frame_x: usize, height: usize) -> Self {
         let mut mask: u16 = 0;
         for row_offset in 0..FEET_MASK_ROWS.min(height) {
             let y = height - 1 - row_offset;
@@ -137,6 +137,15 @@ impl Player {
         sprites.feet_mask(self.direction, self.anim_frame)
     }
 
+    fn apply_conveyor(&mut self, collision: &ScreenCollision<'_>) {
+        const BELT_SPEED: i32 = 2;
+        match collision.conveyor_at(self.x, self.feet_y()) {
+            Some(Direction::Left) => self.x -= BELT_SPEED,
+            Some(Direction::Right) => self.x += BELT_SPEED,
+            None => {}
+        }
+    }
+
     pub(crate) fn update(
         &mut self,
         input: &InputState,
@@ -146,6 +155,8 @@ impl Player {
     ) {
         // Ducking: only while grounded and holding down
         self.ducking = input.down && self.vertical == VerticalState::Grounded;
+
+        self.apply_conveyor(collision);
 
         // --- Horizontal movement ---
         // ASM order: GetJoystick sets direction + FeetMask (line 1158/1173),
@@ -181,7 +192,7 @@ impl Player {
             self.anim_frame = (self.anim_frame + 1) % ANIM_FRAMES;
             // Foot-down step sound — fires twice per 16-frame walk cycle
             // (left foot / right foot), matching ASM GetJoystick lines 1222 & 1226.
-            if self.anim_frame % 8 == 0 {
+            if self.anim_frame.is_multiple_of(8) {
                 audio.play_sfx(SfxId::Step);
             }
         }
@@ -373,6 +384,46 @@ impl PlayerSprites {
                     ..Default::default()
                 },
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collision::TileCollisionData;
+    use crate::level::load_map;
+
+    #[test]
+    fn upper_belt_in_level_two_screen_six_carries_left_for_a_full_second() {
+        let map = load_map("levels/level2/maps/screen6.ron").unwrap();
+        let image = crate::assets::load_image("level1/background1.png").unwrap();
+        let tiles = TileCollisionData::from_tileset(&image);
+        let collision = ScreenCollision::new(&map, &tiles);
+        let mut player = Player::new(224, 40 - PLAYER_HEIGHT as i32);
+        for _ in 0..50 {
+            assert!(collision.is_mark_at(player.x + 8, player.feet_y()));
+            player.apply_conveyor(&collision);
+        }
+        assert_eq!((player.x, player.feet_y()), (124, 40));
+    }
+
+    #[test]
+    fn conveyors_carry_the_player_on_the_foot_row() {
+        let image = crate::assets::load_image("level1/background1.png").unwrap();
+        let tiles = TileCollisionData::from_tileset(&image);
+        for (path, x, feet_y, shift) in [
+            ("levels/level1/maps/screen5.ron", 184, 120, 2),
+            ("levels/level1/maps/screen5.ron", 160, 120, 2), // Third sampled tile touches the belt.
+            ("levels/level1/maps/screen5.ron", 184, 119, 0),
+            ("levels/level1/maps/screen5.ron", 208, 120, 0),
+            ("levels/level2/maps/screen1.ron", 64, 40, -2),
+        ] {
+            let map = load_map(path).unwrap();
+            let collision = ScreenCollision::new(&map, &tiles);
+            let mut player = Player::new(x, feet_y - PLAYER_HEIGHT as i32);
+            player.apply_conveyor(&collision);
+            assert_eq!((player.x, player.feet_y()), (x + shift, feet_y));
         }
     }
 }

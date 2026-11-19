@@ -5,7 +5,7 @@ use crate::collision::ScreenCollision;
 use crate::enemy::{Enemy, EnemyType};
 use crate::player::{Direction, Player};
 use crate::sprites::SpriteCache;
-use crate::types::{FirePower, MAX_FIREPOWER, Score, SfxId};
+use crate::types::{FirePower, MAX_FIREPOWER, Score, ScreenKills, SfxId};
 
 /// Fire projectile speed in pixels per frame (from ASM weapon movetable).
 const FIRE_SPEED: i32 = 4;
@@ -242,6 +242,7 @@ pub(crate) fn process_fire_collisions(
     enemies: &mut [Enemy],
     collision: &ScreenCollision<'_>,
     score: &mut Score,
+    kills: &mut ScreenKills,
     sprites: &FireSprites,
     sprite_cache: &SpriteCache,
     audio: &AudioEngine,
@@ -266,14 +267,12 @@ pub(crate) fn process_fire_collisions(
     // 2. Check fire vs enemies (only enemy_Type_Enemy)
     if let Some(idx) = projectile.hits_enemy(enemies, sprites, sprite_cache) {
         let enemy = &mut enemies[idx];
-        enemy.def.hits -= 1;
 
         explosions.push(Explosion::wall(projectile.x, projectile.y));
         // ASM lines 691-692: wallshoot also plays on enemy hit.
         audio.play_sfx(SfxId::WallShoot);
 
-        if enemy.def.hits == 0 {
-            enemy.dead = true;
+        if enemy.hit_by_shot(kills) {
             score.0 += enemy.def.type_data.max(0) as u32;
             explosions.push(Explosion::large(enemy.x, enemy.y));
             // ASM line 668: enemy death sound.

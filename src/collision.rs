@@ -1,7 +1,7 @@
 use macroquad::prelude::Image;
 
 use crate::level::TileMap;
-use crate::player::FeetMask;
+use crate::player::{Direction, FeetMask};
 use crate::types::{GAME_HEIGHT, GAME_WIDTH, MAP_COLS, MAP_ROWS, TILE_SIZE, TileIndex};
 
 /// Per-tile collision bitmasks: 8 bytes wall + 8 bytes mark.
@@ -136,6 +136,21 @@ impl<'a> ScreenCollision<'a> {
             return None;
         }
         Some(self.map.tiles[row * MAP_COLS + col])
+    }
+
+    /// TestRullband samples three adjacent tiles on the row containing the feet.
+    pub(crate) fn conveyor_at(&self, x: i32, feet_y: i32) -> Option<Direction> {
+        const LEFT_BELT: TileIndex = TileIndex(1240);
+        const RIGHT_BELT: TileIndex = TileIndex(1241);
+        let mut direction = None;
+        for column in 0..3 {
+            match self.get_tile_at(x.max(0) + column * TILE_SIZE as i32, feet_y) {
+                Some(LEFT_BELT) => return Some(Direction::Left),
+                Some(RIGHT_BELT) => direction = Some(Direction::Right),
+                _ => {}
+            }
+        }
+        direction
     }
 
     pub(crate) fn is_wall_at(&self, x: i32, y: i32) -> bool {
