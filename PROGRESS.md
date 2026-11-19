@@ -4,6 +4,14 @@ Documentation of how the conversion of Bounty Hunter (Amiga 68K ASM) to Rust has
 
 ---
 
+## Version 0.6.0
+
+- Added the second level from the original Amiga data. The first level's exit now leads to 13 more rooms, including the bonus room above room 2.5.
+- Restored projectile kill counts for boss doors and corrected boss limb animation, suspended diggers, electric beams and conveyor movement. The missile launcher passes behind its shelter when it reloads.
+- F1 and F2 place the player at room entrances. F6 toggles invincibility and displays its status below the HUD.
+- Space or Enter skips the opening credits. A separate press of Space, Enter or Ctrl starts the game from the title screen.
+- Updated Rust dependencies and raised the minimum supported Rust version to 1.100.0.
+
 ## Phase 0: Asset Conversion (2026-04-09)
 
 ### Graphics: IFF/ILBM to PNG
