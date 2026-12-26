@@ -1,14 +1,12 @@
 # Bounty Hunter Remake
 
+<p align="right">
+  <a href="https://pertyjons.github.io/bounty-hunter-remake/"><strong>▶ Play Bounty Hunter in your browser</strong></a>
+</p>
+
 <p align="center">
   <img src="assets/pics/BountyHunterLogo.png" alt="Bounty Hunter Logo" width="480">
 </p>
-
-> **Notice:** this conversion from 68000 assembly to Rust was carried out
-> with heavy assistance from [Claude Code](https://claude.com/claude-code)
-> (CLI 2.1.107, model Claude Opus 4.6). The code is provided **as-is** —
-> the maintainer takes **no responsibility** for any damage, data loss,
-> or other consequences resulting from its use. Use at your own risk.
 
 **Bounty Hunter** is a Rust/macroquad remake of the Amiga 500 platformer
 originally written in 68000 assembly in 1995–1996. The current source includes
@@ -39,7 +37,6 @@ cache. Keep the wasm-bindgen CLI version in sync with `Cargo.toml`.
 Both audio backends use the same Rust mixer and read embedded MODs directly
 from memory using a pinned upstream revision of mod_player.
 
-In **Settings → Pages**, select **GitHub Actions** as the source.
 The Pages workflow builds and tests the web artifact on pull requests to
 `main`. Pushes and manual runs on `main` also deploy it to
 [GitHub Pages](https://pertyjons.github.io/bounty-hunter-remake/).
@@ -100,7 +97,7 @@ press Space, Enter, or Ctrl to start playing.
 | F4 / F5 | Toggle music / sound effects |
 | F6 | Toggle invincibility. The hero takes no damage while **INVINCIBLE** appears below the HUD. |
 | F12 | Toggle the collision overlay |
-| Esc | Quit |
+| Esc | Quit (desktop only) |
 
 F1 and F2 step through rooms in file order within the current level.
 Invincibility stays on across rooms and levels. Each new game starts with it off.
