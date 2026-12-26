@@ -18,6 +18,32 @@ Download a prebuilt executable for Linux, macOS or Windows from
 [GitHub Releases](https://github.com/pertyjons/bounty-hunter-remake/releases).
 Graphics, maps, music and sound effects are embedded in the executable.
 
+## Browser build
+
+Install Rust, Bash, jq and Python 3. From the repository root, run
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+./web/build.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory target/web
+```
+
+Open [localhost:8000](http://localhost:8000/) in a WebGL browser with a keyboard.
+Click **Play with sound** to enable Web Audio. Press Enter to skip the credits
+and again to start playing. F4 toggles music and F5 toggles effects.
+Close the tab to quit. The browser uses its default audio device.
+
+The web build copies Miniquad's matching WebGL runtime from Cargo's dependency
+cache. Keep the wasm-bindgen CLI version in sync with `Cargo.toml`.
+Both audio backends use the same Rust mixer and read embedded MODs directly
+from memory using a pinned upstream revision of mod_player.
+
+In **Settings → Pages**, select **GitHub Actions** as the source.
+The Pages workflow builds and tests the web artifact on pull requests to
+`main`. Pushes and manual runs on `main` also deploy it to
+[GitHub Pages](https://pertyjons.github.io/bounty-hunter-remake/).
+
 ## The original
 
 <p align="center">

@@ -8,8 +8,14 @@ rust-version = "1.100.0"
 macroquad = "0.4.16"
 serde = { version = "1.0.229", features = ["derive"] }
 ron = "0.12.3"
-cpal = "0.18.2"
-mod_player = "0.1.4"
+mod_player = { git = "https://github.com/janiorca/mod_player", rev = "7dde5952e4cb6ce4359c8470da17ade7843adaa4" }
+dasp_sample = "0.11"
 crossbeam-channel = "0.5.17"
 arrayvec = "0.7.8"
 include_dir = "0.7.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal = "0.18.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.131"

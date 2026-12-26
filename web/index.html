@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bounty Hunter</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; background: #070811; color: #f7f0dd; font: 16px monospace; }
+    canvas { display: block; width: 100vw; height: 100dvh; outline: none; }
+    main { position: fixed; inset: 0; display: grid; place-content: center;
+           justify-items: center; text-align: center; overflow: auto; }
+    main[hidden] { display: none; }
+    img { width: min(80vw, 560px); image-rendering: pixelated; }
+    button { margin: 2rem 0 1rem; padding: .8rem 2rem; background: #ffc750;
+             color: #170e0a; font: bold 18px monospace; border: 0; cursor: pointer; }
+    button:hover, button:focus-visible { background: white; }
+    p { margin: .4rem; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <canvas id="glcanvas" tabindex="0" aria-label="Bounty Hunter game"></canvas>
+  <main>
+    <img src="logo.png" alt="Bounty Hunter">
+    <button autofocus>Play with sound</button>
+    <p>Enter to skip credits and start the game</p>
+    <p>Arrow keys to move and duck · Space to jump · Ctrl to fire</p>
+    <p>F4 toggles music · F5 toggles effects</p>
+    <p role="status"></p>
+  </main>
+  <script src="gl.js"></script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>

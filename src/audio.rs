@@ -1,9 +1,5 @@
-//! Audio engine: music (MOD via `mod_player`) + SFX mixer on a `cpal` stream.
-//!
-//! Architecture: the game thread sends [`AudioCommand`]s over a lock-free channel
-//! to an audio-output thread owned by `cpal`. That thread runs the mixer inside
-//! the stream callback, producing one music stream plus up to four simultaneous
-//! SFX voices mixed down to stereo.
+//! Shared MOD and sound effect mixer for native and browser playback.
+//! Both backends drain the same command queue before rendering a buffer.
 //!
 //! Music loops honour ProTracker `Bxx` position-jump effects, which `mod_player`
 //! implements natively — no explicit loop logic needed here.
@@ -13,16 +9,23 @@
 //! than panicking or returning errors.
 
 use std::collections::HashMap;
-use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 
 use arrayvec::ArrayVec;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
+use dasp_sample::{FromSample, Sample};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
 use crossbeam_channel::{Receiver, Sender, bounded};
+#[cfg(not(target_arch = "wasm32"))]
+use native::try_init;
 use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use web::try_init;
 
 use crate::types::{MusicId, MusicStartPos, SampleRate, SfxId, Volume};
 
@@ -102,7 +105,7 @@ impl AudioEngine {
         ) {
             Ok(s) => Some(s),
             Err(e) => {
-                eprintln!("[audio] disabled: {e}");
+                macroquad::prelude::warn!("[audio] disabled: {e}");
                 None
             }
         };
@@ -220,6 +223,34 @@ struct Mixer {
 }
 
 impl Mixer {
+    fn new(
+        output_rate: SampleRate,
+        music_muted: Arc<AtomicBool>,
+        sfx_muted: Arc<AtomicBool>,
+    ) -> Result<(Sender<AudioCommand>, Self), InitError> {
+        let music_bank = load_music_bank()?;
+        let sfx_bank = load_sfx_bank()?;
+
+        let (tx, rx) = bounded::<AudioCommand>(COMMAND_CHANNEL_CAPACITY);
+
+        let mixer = Self {
+            output_rate,
+            music_state: None,
+            music_active: None,
+            music_bank,
+            sfx_bank,
+            active_voices: ArrayVec::new(),
+            cooldowns: [0; SfxId::COUNT],
+            music_vol: Volume::FULL.as_f32(),
+            sfx_vol: Volume::FULL.as_f32(),
+            music_muted,
+            sfx_muted,
+            rx,
+        };
+
+        Ok((tx, mixer))
+    }
+
     fn process_commands(&mut self) {
         while let Ok(cmd) = self.rx.try_recv() {
             match cmd {
@@ -285,7 +316,7 @@ impl Mixer {
         self.cooldowns[idx] = sample.wait_frames;
     }
 
-    fn render<T: SizedSample + FromSample<f32>>(&mut self, output: &mut [T], channels: usize) {
+    fn render<T: Sample + FromSample<f32>>(&mut self, output: &mut [T], channels: usize) {
         for frame in output.chunks_mut(channels) {
             let (mut l, mut r) = self.next_stereo_frame();
             l = l.clamp(-1.0, 1.0);
@@ -368,170 +399,6 @@ impl std::fmt::Display for InitError {
     }
 }
 
-impl From<cpal::Error> for InitError {
-    fn from(e: cpal::Error) -> Self {
-        Self(e.to_string())
-    }
-}
-
-impl From<std::io::Error> for InitError {
-    fn from(e: std::io::Error) -> Self {
-        Self(e.to_string())
-    }
-}
-
-fn try_init(
-    music_muted: Arc<AtomicBool>,
-    sfx_muted: Arc<AtomicBool>,
-    device_name: Option<&str>,
-) -> Result<Sender<AudioCommand>, InitError> {
-    let host = cpal::default_host();
-    let device = match device_name {
-        Some(name) => find_output_device(&host, name)?,
-        None => host
-            .default_output_device()
-            .ok_or_else(|| InitError("no default output device".into()))?,
-    };
-    if let Ok(desc) = device.description() {
-        eprintln!("[audio] using output device: {}", desc.name());
-    }
-    let supported = device.default_output_config()?;
-    let sample_format = supported.sample_format();
-    let config: StreamConfig = supported.into();
-    let output_rate = SampleRate(config.sample_rate);
-    let channels = config.channels as usize;
-
-    let music_bank = load_music_bank()?;
-    let sfx_bank = load_sfx_bank(output_rate)?;
-
-    let (tx, rx) = bounded::<AudioCommand>(COMMAND_CHANNEL_CAPACITY);
-
-    // The stream is `!Send` on most platforms, so we build it on a dedicated
-    // thread that keeps it alive for the lifetime of the engine.
-    thread::Builder::new()
-        .name("bh-audio".into())
-        .spawn(move || {
-            let mixer = Mixer {
-                output_rate,
-                music_state: None,
-                music_active: None,
-                music_bank,
-                sfx_bank,
-                active_voices: ArrayVec::new(),
-                cooldowns: [0; SfxId::COUNT],
-                music_vol: Volume::FULL.as_f32(),
-                sfx_vol: Volume::FULL.as_f32(),
-                music_muted,
-                sfx_muted,
-                rx,
-            };
-
-            match build_stream(&device, config, sample_format, channels, mixer) {
-                Ok(stream) => {
-                    if let Err(e) = stream.play() {
-                        eprintln!("[audio] failed to start stream: {e}");
-                        return;
-                    }
-                    // Park forever; dropping this thread drops the stream.
-                    loop {
-                        thread::park();
-                    }
-                }
-                Err(e) => eprintln!("[audio] failed to build stream: {e}"),
-            }
-        })
-        .map_err(|e| InitError(format!("failed to spawn audio thread: {e}")))?;
-
-    Ok(tx)
-}
-
-fn find_output_device(host: &cpal::Host, needle: &str) -> Result<cpal::Device, InitError> {
-    let devices = host
-        .output_devices()
-        .map_err(|e| InitError(format!("enumerate output devices: {e}")))?;
-
-    // Pure integer match => pick by listing index (as printed by
-    // `--list-audio-devices`).
-    if let Ok(want_idx) = needle.parse::<usize>() {
-        return devices
-            .enumerate()
-            .find(|(i, _)| *i == want_idx)
-            .map(|(_, d)| d)
-            .ok_or_else(|| InitError(format!("audio device index out of range: {want_idx}")));
-    }
-
-    let needle_lc = needle.to_lowercase();
-    let mut exact: Option<cpal::Device> = None;
-    let mut partial: Option<cpal::Device> = None;
-    for d in devices {
-        let Ok(desc) = d.description() else { continue };
-        let name_lc = desc.name().to_lowercase();
-        if name_lc == needle_lc {
-            exact = Some(d);
-            break;
-        }
-        if partial.is_none() && name_lc.contains(&needle_lc) {
-            partial = Some(d);
-        }
-    }
-
-    exact
-        .or(partial)
-        .ok_or_else(|| InitError(format!("audio device not found: {needle}")))
-}
-
-fn build_stream(
-    device: &cpal::Device,
-    config: StreamConfig,
-    sample_format: SampleFormat,
-    channels: usize,
-    mixer: Mixer,
-) -> Result<cpal::Stream, InitError> {
-    let err_fn = |e| eprintln!("[audio] stream error: {e}");
-
-    let stream = match sample_format {
-        SampleFormat::F32 => build_typed::<f32>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::I16 => build_typed::<i16>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::U16 => build_typed::<u16>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::I8 => build_typed::<i8>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::I24 => build_typed::<cpal::I24>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::I32 => build_typed::<i32>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::I64 => build_typed::<i64>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::U8 => build_typed::<u8>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::U24 => build_typed::<cpal::U24>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::U32 => build_typed::<u32>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::U64 => build_typed::<u64>(device, config, channels, mixer, err_fn)?,
-        SampleFormat::F64 => build_typed::<f64>(device, config, channels, mixer, err_fn)?,
-        other => return Err(InitError(format!("unsupported sample format: {other}"))),
-    };
-
-    Ok(stream)
-}
-
-fn build_typed<T>(
-    device: &cpal::Device,
-    config: StreamConfig,
-    channels: usize,
-    mut mixer: Mixer,
-    err_fn: impl FnMut(cpal::Error) + Send + 'static,
-) -> Result<cpal::Stream, InitError>
-where
-    T: SizedSample + FromSample<f32>,
-{
-    let stream = device
-        .build_output_stream(
-            config,
-            move |output: &mut [T], _| {
-                mixer.process_commands();
-                mixer.render(output, channels);
-            },
-            err_fn,
-            None,
-        )
-        .map_err(|e| InitError(format!("build_output_stream: {e}")))?;
-    Ok(stream)
-}
-
 // ---------------------------------------------------------------------------
 // Asset loading
 // ---------------------------------------------------------------------------
@@ -543,31 +410,14 @@ fn load_music_bank() -> Result<Vec<Arc<mod_player::Song>>, InitError> {
         let bytes = crate::assets::bytes(&asset_path)
             .ok_or_else(|| InitError(format!("missing embedded music file: {asset_path}")))?;
 
-        // `mod_player::read_mod_file` only accepts a filesystem path, so we
-        // stage the embedded bytes in a tempfile, load, then unlink. Panics
-        // on malformed data are caught so bad assets degrade to no-op.
-        let song = read_mod_from_bytes(bytes)
-            .map_err(|e| InitError(format!("load mod {asset_path}: {e}")))?;
+        let song = std::panic::catch_unwind(|| mod_player::read_mod_file_slice(bytes))
+            .map_err(|_| InitError(format!("invalid embedded MOD: {asset_path}")))?;
         out.push(Arc::new(song));
     }
     Ok(out)
 }
 
-fn read_mod_from_bytes(bytes: &[u8]) -> Result<mod_player::Song, String> {
-    let mut tmp = std::env::temp_dir();
-    tmp.push(format!(
-        "bh-{}-{:p}.mod",
-        std::process::id(),
-        bytes.as_ptr()
-    ));
-    fs::write(&tmp, bytes).map_err(|e| format!("write tempfile {}: {e}", tmp.display()))?;
-    let path_str = tmp.to_string_lossy().into_owned();
-    let result = std::panic::catch_unwind(|| mod_player::read_mod_file(&path_str));
-    let _ = fs::remove_file(&tmp);
-    result.map_err(|_| "mod_player panicked during parse".to_string())
-}
-
-fn load_sfx_bank(_output_rate: SampleRate) -> Result<Vec<SfxSample>, InitError> {
+fn load_sfx_bank() -> Result<Vec<SfxSample>, InitError> {
     let meta_text = crate::assets::text(SFX_META_PATH)
         .ok_or_else(|| InitError(format!("missing embedded {SFX_META_PATH}")))?;
     let meta_file: SfxMetaFile =
@@ -602,10 +452,9 @@ fn load_sfx_bank(_output_rate: SampleRate) -> Result<Vec<SfxSample>, InitError> 
     Ok(out)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use cpal::Sample;
 
     #[test]
     fn mixer_writes_pcm_samples_and_silences_unused_channels() {

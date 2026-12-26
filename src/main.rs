@@ -110,7 +110,7 @@ async fn run() -> Result<(), String> {
             intro_key = Some(key);
         }
 
-        if is_key_pressed(KeyCode::Escape) {
+        if !cfg!(target_arch = "wasm32") && is_key_pressed(KeyCode::Escape) {
             break;
         }
 
@@ -471,7 +471,8 @@ async fn run() -> Result<(), String> {
 #[macroquad::main(window_conf)]
 async fn main() {
     if let Err(e) = run().await {
-        eprintln!("Fatal error: {e}");
+        macroquad::prelude::error!("Fatal error: {e}");
+        #[cfg(not(target_arch = "wasm32"))]
         std::process::exit(1);
     }
 }
