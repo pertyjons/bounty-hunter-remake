@@ -108,7 +108,7 @@ After Game Over, press Space or Ctrl to return to the intro.
 
 ## Building
 
-Requires Rust 1.100.0 or newer (edition 2024).
+Requires Rust 1.101.0 or newer (edition 2024).
 
 ```bash
 cargo build --locked --release
