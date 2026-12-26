@@ -122,6 +122,8 @@ impl AudioEngine {
         if let Some(sender) = &self.inner.sender {
             // Drop on full to avoid blocking the game thread.
             let _ = sender.try_send(cmd);
+            #[cfg(target_arch = "wasm32")]
+            web::process_commands();
         }
     }
 
@@ -410,6 +412,7 @@ fn load_music_bank() -> Result<Vec<Arc<mod_player::Song>>, InitError> {
         let bytes = crate::assets::bytes(&asset_path)
             .ok_or_else(|| InitError(format!("missing embedded music file: {asset_path}")))?;
 
+        // Wasm aborts on panic. Validate the entire embedded bank in native CI.
         let song = std::panic::catch_unwind(|| mod_player::read_mod_file_slice(bytes))
             .map_err(|_| InitError(format!("invalid embedded MOD: {asset_path}")))?;
         out.push(Arc::new(song));
@@ -455,6 +458,12 @@ fn load_sfx_bank() -> Result<Vec<SfxSample>, InitError> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_audio_decodes() {
+        assert_eq!(load_music_bank().unwrap().len(), MusicId::COUNT);
+        assert_eq!(load_sfx_bank().unwrap().len(), SfxId::COUNT);
+    }
 
     #[test]
     fn mixer_writes_pcm_samples_and_silences_unused_channels() {

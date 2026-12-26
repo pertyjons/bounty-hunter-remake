@@ -474,5 +474,12 @@ async fn main() {
         macroquad::prelude::error!("Fatal error: {e}");
         #[cfg(not(target_arch = "wasm32"))]
         std::process::exit(1);
+        #[cfg(target_arch = "wasm32")]
+        loop {
+            set_default_camera();
+            clear_background(BLACK);
+            draw_text("Game error. Reload to try again.", 12.0, 32.0, 20.0, WHITE);
+            next_frame().await;
+        }
     }
 }
